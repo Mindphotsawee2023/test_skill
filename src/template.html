@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>แผนที่ 3D นำทาง</title>
+<style>/*__MAPLIBRE_CSS__*/</style>
+<style>/*__FONT_CSS__*/</style>
+<style>
+/* ป้ายบอกทางหลวงไทย: พื้นเขียว ขอบขาว / เส้นทาง: ถนนยางมะตอยเส้นเหลือง */
+:root{
+  --sign:#0b5a3e; --sign-deep:#084430; --white:#fff; --lane:#ffc21a;
+  --asphalt:#23302c; --ground:#e3e9e4; --danger:#a3271b;
+  --focus:0 0 0 3px var(--lane);
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--ground)}
+body,button,input{font-family:"Anuphan Variable","Noto Sans Thai",sans-serif;font-size:16px;line-height:1.5;color:var(--asphalt)}
+button{cursor:pointer}
+:focus-visible{outline:none;box-shadow:var(--focus)}
+#map{position:absolute;inset:0}
+#map .maplibregl-canvas{cursor:grab}
+#map.dragging .maplibregl-canvas{cursor:grabbing}
+#map.picking .maplibregl-canvas{cursor:crosshair}
+
+.sign{position:absolute;z-index:3;top:16px;left:16px;width:372px;max-height:calc(100% - 32px);
+  padding:5px;background:var(--sign);border-radius:14px}
+.sign-in{border:2px solid var(--white);border-radius:10px;padding:14px 14px 12px;color:var(--white)}
+.sign h1{margin:0 0 10px;font-size:21px;line-height:1.35;font-weight:650}
+.row{position:relative;display:grid;grid-template-columns:70px 1fr 40px 40px;align-items:center;gap:4px}
+.row+.row{margin-top:8px}
+.row label{font-weight:550;white-space:nowrap}
+.row input{width:100%;height:44px;border:0;border-radius:6px;padding:0 10px;background:var(--white);text-overflow:ellipsis}
+.row input::placeholder{color:#56655f}
+.ico{width:44px;height:44px;border:0;border-radius:6px;background:transparent;color:var(--white);display:grid;place-items:center;padding:0}
+.row .ico{width:40px}
+.ico:hover{background:var(--sign-deep)}
+.ico[aria-pressed=true]{background:var(--lane);color:var(--asphalt)}
+.ico svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.list{position:absolute;z-index:5;top:48px;left:74px;right:0;margin:0;padding:4px;list-style:none;background:var(--white);
+  color:var(--asphalt);border-radius:6px;box-shadow:0 8px 24px rgba(8,40,28,.32);max-height:min(320px,50vh);overflow:auto}
+.list[hidden]{display:none}
+.list li{padding:7px 10px;border-radius:4px;cursor:pointer;line-height:1.4}
+.list li small{display:block;font-size:14px;color:#4c5b55}
+.list li[aria-selected=true],.list li:hover{background:#dcebe3}
+.list li.note{cursor:default;background:none}
+.msg{margin:10px 0 0;font-size:15px}
+.msg:empty{display:none}
+.msg.err{background:var(--white);color:var(--danger);padding:8px 10px;border-radius:6px}
+.result{margin-top:12px;padding-top:12px;border-top:2px solid var(--white)}
+.result[hidden]{display:none}
+.nums{display:flex;align-items:baseline;gap:16px;font-variant-numeric:tabular-nums}
+.nums b{font-size:29px;line-height:1.2;font-weight:650}
+.nums span{font-size:18px}
+.result p{margin:2px 0 0;font-size:14px}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.btn{min-height:44px;padding:0 14px;border-radius:6px;border:2px solid var(--white);background:transparent;color:var(--white);font-weight:550}
+.btn:hover{background:var(--sign-deep)}
+.btn.main{background:var(--lane);border-color:var(--lane);color:var(--asphalt)}
+.btn.main:hover{background:#ffd152}
+.check{display:flex;align-items:center;gap:8px;min-height:44px;margin-top:4px;cursor:pointer;width:max-content}
+.check input{width:20px;height:20px;accent-color:var(--lane);padding:0}
+
+.view{position:absolute;z-index:2;right:16px;bottom:44px;display:flex;flex-direction:column;align-items:center;gap:10px}
+.dial{position:relative;width:132px;height:132px;border-radius:50%;background:var(--white);border:5px solid var(--sign);cursor:grab;touch-action:none;user-select:none}
+.dial:active{cursor:grabbing}
+.dial svg{position:absolute;inset:0;width:100%;height:100%}
+.dial .deg{position:absolute;inset:0;display:grid;place-items:center;font-size:22px;font-weight:650;font-variant-numeric:tabular-nums;pointer-events:none}
+.bar{display:flex;border-radius:8px;background:var(--sign);overflow:hidden}
+.bar .ico{border-radius:0}
+.bar .ico:focus-visible{box-shadow:inset 0 0 0 3px var(--lane)}
+.bar .txt{border:0;height:44px;padding:0 12px;background:transparent;color:var(--white);font-weight:550}
+.bar .txt[aria-pressed=true]{background:var(--lane);color:var(--asphalt)}
+.bar .txt:focus-visible{box-shadow:inset 0 0 0 3px var(--white)}
+
+/* ป้ายปักบนแผนที่ */
+.post{display:flex;flex-direction:column;align-items:center;cursor:grab;filter:drop-shadow(0 4px 4px rgba(8,40,28,.35))}
+.post .plate{max-width:260px;padding:3px;border-radius:7px;background:var(--sign);color:var(--white)}
+.post .plate>div{border:1.5px solid currentColor;border-radius:5px;padding:2px 9px 3px;line-height:1.35}
+.post b{display:block;font-size:14px;font-weight:550}
+.post span{display:block;font-size:16px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:232px}
+.post i{width:5px;height:38px;background:var(--asphalt)}
+.post u{width:15px;height:15px;margin-top:-7px;border-radius:50%;background:var(--lane);border:3px solid var(--asphalt)}
+.post.start .plate{background:var(--white);color:var(--asphalt)}
+.maplibregl-ctrl-attrib{font:12px/1.5 "Anuphan Variable",sans-serif}
+.maplibregl-ctrl-attrib a{text-decoration:underline}
+
+@media (max-width:640px){
+  .sign{top:8px;left:8px;width:calc(100% - 16px)}
+  .sign h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .sign-in{padding:8px}
+  .row{grid-template-columns:68px 1fr 40px 40px}
+  .row+.row{margin-top:6px}
+  .list{left:0;right:0}
+  .result{margin-top:8px;padding-top:8px}
+  .nums b{font-size:23px}
+  .result p.src{display:none}
+  .view{right:8px;bottom:48px}
+  .dial{width:96px;height:96px}
+  .dial .deg{font-size:17px}
+}
+@media (pointer:coarse){.mode{display:none!important}}
+</style>
+</head>
+<body>
+<div id="map" aria-label="แผนที่ 3 มิติ"></div>
+
+<main class="sign"><div class="sign-in">
+  <h1>เลือกเส้นทาง</h1>
+  <div class="row" data-end="start">
+    <label for="q-start">ต้นทาง</label>
+    <input id="q-start" type="text" placeholder="ชื่อสถานที่หรือที่อยู่" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="l-start">
+    <button class="ico" data-act="here" title="ใช้ตำแหน่งปัจจุบัน" aria-label="ใช้ตำแหน่งปัจจุบันเป็นต้นทาง"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
+    <button class="ico" data-act="pick" aria-pressed="false" title="คลิกเลือกบนแผนที่" aria-label="เลือกต้นทางบนแผนที่"><svg viewBox="0 0 24 24"><path d="M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg></button>
+    <ul class="list" id="l-start" role="listbox" aria-label="ผลค้นหาต้นทาง" hidden></ul>
+  </div>
+  <div class="row" data-end="dest">
+    <label for="q-dest">ปลายทาง</label>
+    <input id="q-dest" type="text" placeholder="ชื่อสถานที่หรือที่อยู่" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="l-dest">
+    <button class="ico" data-act="swap" title="สลับต้นทางกับปลายทาง" aria-label="สลับต้นทางกับปลายทาง"><svg viewBox="0 0 24 24"><path d="M8 20V4M4 8l4-4 4 4M16 4v16M12 16l4 4 4-4"/></svg></button>
+    <button class="ico" data-act="pick" aria-pressed="false" title="คลิกเลือกบนแผนที่" aria-label="เลือกปลายทางบนแผนที่"><svg viewBox="0 0 24 24"><path d="M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg></button>
+    <ul class="list" id="l-dest" role="listbox" aria-label="ผลค้นหาปลายทาง" hidden></ul>
+  </div>
+  <p class="msg" id="msg" role="status" aria-live="polite"></p>
+  <section class="result" id="result" aria-label="ผลเส้นทาง" hidden>
+    <div class="nums"><b id="r-dist"></b><span id="r-time"></span></div>
+    <p class="src">เวลาขับรถโดยประมาณ ไม่รวมสภาพจราจร</p>
+    <div class="acts">
+      <button class="btn main" id="fit">ดูทั้งเส้นทาง</button>
+      <button class="btn" id="clear">ล้างเส้นทาง</button>
+    </div>
+    <label class="check"><input type="checkbox" id="labels">แสดงชื่อถนนและสถานที่</label>
+  </section>
+</div></main>
+
+<div class="view">
+  <div class="dial" id="dial" role="slider" tabindex="0" aria-label="ทิศของแผนที่ ลากเพื่อหมุน" aria-valuemin="0" aria-valuemax="359" aria-valuenow="0" title="ลากเพื่อหมุน ดับเบิลคลิกเพื่อหันทิศเหนือ">
+    <svg viewBox="0 0 132 132" aria-hidden="true"><g id="ring"></g></svg>
+    <div class="deg" id="deg">0°</div>
+  </div>
+  <div class="bar mode" role="group" aria-label="การลากเมาส์">
+    <button class="txt" data-mode="rotate" aria-pressed="true" title="ลากเมาส์ซ้ายเพื่อหมุน">หมุน</button>
+    <button class="txt" data-mode="pan" aria-pressed="false" title="ลากเมาส์ซ้ายเพื่อเลื่อนแผนที่">เลื่อน</button>
+  </div>
+  <div class="bar" role="group" aria-label="ซูม">
+    <button class="ico" id="zout" aria-label="ซูมออก"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+    <button class="ico" id="zin" aria-label="ซูมเข้า"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+  </div>
+</div>
+
+<script>/*__MAPLIBRE_JS__*/</script>
+<script>/*__APP_JS__*/</script>
+</body>
+</html>
